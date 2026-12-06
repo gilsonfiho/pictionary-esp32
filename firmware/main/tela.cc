@@ -20,6 +20,7 @@
 #include "esp_lvgl_port.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 #if CONFIG_PICTIONARY_LCD_ILI9341
 #include "esp_lcd_ili9341.h"
@@ -91,6 +92,41 @@ static void luz_de_fundo(int porcento) {
     c.timer_sel = LEDC_TIMER_0;
     c.duty = (1023 * porcento) / 100;
     ESP_ERROR_CHECK(ledc_channel_config(&c));
+}
+
+static lv_display_t* s_disp;
+
+// ---------------------------------------------------------------- girar 180 graus
+// A placa não tem sensor de inclinação: o botão de girar vira a tela e o toque de
+// cabeça para baixo, e a escolha fica salva na flash (NVS) para o próximo boot.
+// O LVGL gira o toque sozinho; o esp_lvgl_port espelha o painel.
+static bool ler_girada() {
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open("tela", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "girada", &v);
+        nvs_close(h);
+    }
+    return v != 0;
+}
+
+static void salvar_girada(bool girada) {
+    nvs_handle_t h;
+    if (nvs_open("tela", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, "girada", girada ? 1 : 0);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void aplicar_girada(bool girada) {
+    lv_display_set_rotation(s_disp, girada ? LV_DISPLAY_ROTATION_180 : LV_DISPLAY_ROTATION_0);
+}
+
+static void ao_girar(lv_event_t*) {
+    bool girada = lv_display_get_rotation(s_disp) != LV_DISPLAY_ROTATION_180;
+    aplicar_girada(girada);
+    salvar_girada(girada);
+    ESP_LOGI(TAG, "tela %s", girada ? "girada 180 graus" : "na posicao normal");
 }
 
 static void iniciar_placa() {
@@ -172,10 +208,10 @@ static void iniciar_placa() {
     dcfg.color_format = LV_COLOR_FORMAT_RGB565;
     dcfg.flags.buff_dma = true;
     dcfg.flags.swap_bytes = true;
-    lv_display_t* disp = lvgl_port_add_disp(&dcfg);
+    s_disp = lvgl_port_add_disp(&dcfg);
 
     lvgl_port_touch_cfg_t tc = {};
-    tc.disp = disp;
+    tc.disp = s_disp;
     tc.handle = toque;
     lv_indev_t* indev = lvgl_port_add_touch(&tc);
     // lê o toque a cada 10 ms (o padrão é ~33 ms): traços mais lisos
@@ -406,13 +442,23 @@ static void montar_interface() {
     lv_obj_set_style_outline_color(s_previa, lv_color_hex(0x444444), 0);
     mostrar_previa(nullptr);
 
-    // última linha: status (IP) | Limpar
+    // última linha: status (IP) | girar | Limpar
     const int yb = TELA_H - 26;
-    s_status = rotulo(scr, 6, yb + 5, 130, &lv_font_montserrat_12, 0x999999, "Desenhe!");
+    s_status = rotulo(scr, 6, yb + 5, 104, &lv_font_montserrat_12, 0x999999, "Desenhe!");
+
+    lv_obj_t* girar = lv_button_create(scr);
+    lv_obj_set_pos(girar, 114, yb);
+    lv_obj_set_size(girar, 34, 24);
+    lv_obj_set_style_bg_color(girar, lv_color_hex(0x333333), 0);
+    lv_obj_add_event_cb(girar, ao_girar, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* ig = lv_label_create(girar);
+    lv_label_set_text(ig, LV_SYMBOL_REFRESH);
+    lv_obj_set_style_text_color(ig, lv_color_hex(0xeeeeee), 0);
+    lv_obj_center(ig);
 
     lv_obj_t* botao = lv_button_create(scr);
-    lv_obj_set_pos(botao, 140, yb);
-    lv_obj_set_size(botao, TELA_W - 140 - 6, 24);
+    lv_obj_set_pos(botao, 154, yb);
+    lv_obj_set_size(botao, TELA_W - 154 - 6, 24);
     lv_obj_set_style_bg_color(botao, lv_color_hex(0x333333), 0);
     lv_obj_add_event_cb(botao, ao_limpar, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* t = lv_label_create(botao);
@@ -431,6 +477,7 @@ void tela_iniciar(TelaPrever prever) {
 
     lvgl_port_lock(0);
     montar_interface();
+    if (ler_girada()) aplicar_girada(true);
     lvgl_port_unlock();
     ESP_LOGI(TAG, "tela e toque prontos");
 }

@@ -217,12 +217,13 @@ Também dá para jogar sem navegador, desenhando direto na tela da **ESP32-2432S
  │ FLOAT32 │ INT8    │[28×28│
  │ gato    │ gato    │prévia│
  │ 87% 401ms 85% 116ms      │
- ├─────────┴───┬─────┴──────┤
- │ Web: IP     │  Limpar    │
- └─────────────┴────────────┘
+ ├─────────┴──┬──┴─┬────────┤
+ │ Web: IP    │ ⟳  │ Limpar │
+ └────────────┴────┴────────┘
 ```
 
 - Tela na vertical (240×320). Desenhe com o dedo ou a canetinha. Ao soltar, depois de 0,6 s, a placa mostra o palpite dos dois modelos e o que o modelo "vê" (28×28).
+- O botão ⟳ gira a tela 180° (a placa não tem sensor de inclinação). A posição fica salva e volta no próximo boot.
 - O pré-processamento é o mesmo do `index.html`, reescrito em C (`rasterizar.cc`).
 - A página web continua funcionando ao mesmo tempo, e o IP aparece na tela. Sem o `wifi_credenciais.h`, a placa funciona só pela tela.
 
@@ -240,7 +241,7 @@ Ajustes em `idf.py -B build_tela -D SDKCONFIG=build_tela/sdkconfig menuconfig` >
 |---|---|---|
 | Controlador da tela | ST7789 | Placas só com micro USB costumam usar ILI9341 |
 | Inverter cores | desligado | Cores em negativo |
-| Tela: espelhar X / Y | desligado | Imagem de cabeça para baixo ou espelhada |
+| Tela: espelhar X / Y | desligado | Imagem espelhada (de cabeça para baixo: use o botão ⟳) |
 | Toque: espelhar X / Y | desligado | O traço aparece longe do dedo |
 | Espera para adivinhar | 600 ms | |
 
