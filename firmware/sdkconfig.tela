@@ -19,3 +19,7 @@ CONFIG_LV_USE_OBSERVER=n
 CONFIG_LV_USE_SYSMON=n
 # redesenha a cada 15 ms (padrão 33): o traço acompanha melhor o dedo
 CONFIG_LV_DEF_REFR_PERIOD=15
+
+# esp-nn 1.6.0 liga por padrão os kernels MAC16 do ESP32, que pedem mais RAM de
+# rascunho: a arena do int8 (24 KB) deixa de caber. Mantém os kernels genéricos.
+CONFIG_NN_ESP32_MAC16=n
