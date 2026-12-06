@@ -242,15 +242,16 @@ static void ao_evento_wifi(void* arg, esp_event_base_t base, int32_t id, void* d
         esp_wifi_connect();                                  // o Wi-Fi ligou: tenta conectar
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         printf("Wi-Fi desconectado, tentando de novo...\n");
+#if CONFIG_PICTIONARY_TELA
+        tela_wifi(false);
+#endif
         esp_wifi_connect();                                  // caiu: tenta de novo
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t* evento = (ip_event_got_ip_t*)dados;
         printf("Conectado em \"%s\"!\n", WIFI_CASA_SSID);
         printf("No navegador do PC, abra: http://" IPSTR "\n", IP2STR(&evento->ip_info.ip));
 #if CONFIG_PICTIONARY_TELA
-        char texto[48];
-        snprintf(texto, sizeof(texto), "Web: " IPSTR, IP2STR(&evento->ip_info.ip));
-        tela_status(texto);
+        tela_wifi(true);
 #endif
     }
 }
@@ -393,7 +394,6 @@ extern "C" void app_main(void)
     iniciar_servidor();
 #else
     printf("Sem wifi_credenciais.h: so a tela touch, sem pagina web\n");
-    tela_status("Sem Wi-Fi");
 #endif
     printf("RAM livre com tudo rodando: %lu bytes\n", (unsigned long)esp_get_free_heap_size());
 }

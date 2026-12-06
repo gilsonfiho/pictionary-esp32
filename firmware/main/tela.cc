@@ -77,6 +77,13 @@ static void mapear_toque(esp_lcd_touch_handle_t, uint16_t* x, uint16_t* y, uint1
     }
 }
 
+constexpr int BRILHO_MIN = 10, BRILHO_PADRAO = 80;  // %: abaixo de 10 a tela quase apaga
+
+static void ajustar_brilho(int porcento) {
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, (1023 * porcento) / 100);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+}
+
 static void luz_de_fundo(int porcento) {
     ledc_timer_config_t t = {};
     t.speed_mode = LEDC_LOW_SPEED_MODE;
@@ -100,22 +107,31 @@ static lv_display_t* s_disp;
 // A placa não tem sensor de inclinação: o botão de girar vira a tela e o toque de
 // cabeça para baixo, e a escolha fica salva na flash (NVS) para o próximo boot.
 // O LVGL gira o toque sozinho; o esp_lvgl_port espelha o painel.
-static bool ler_girada() {
+// preferências da tela na flash (NVS): "girada" e "brilho"
+static uint8_t ler_pref(const char* chave, uint8_t padrao) {
     nvs_handle_t h;
-    uint8_t v = 0;
+    uint8_t v = padrao;
     if (nvs_open("tela", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "girada", &v);
+        nvs_get_u8(h, chave, &v);
         nvs_close(h);
     }
-    return v != 0;
+    return v;
 }
 
-static void salvar_girada(bool girada) {
+static void salvar_pref(const char* chave, uint8_t v) {
     nvs_handle_t h;
     if (nvs_open("tela", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_u8(h, "girada", girada ? 1 : 0);
+    nvs_set_u8(h, chave, v);
     nvs_commit(h);
     nvs_close(h);
+}
+
+static bool ler_girada() { return ler_pref("girada", 0) != 0; }
+static void salvar_girada(bool girada) { salvar_pref("girada", girada ? 1 : 0); }
+
+static int ler_brilho() {
+    int b = ler_pref("brilho", BRILHO_PADRAO);
+    return b < BRILHO_MIN ? BRILHO_MIN : b > 100 ? 100 : b;
 }
 
 static void aplicar_girada(bool girada) {
@@ -219,7 +235,7 @@ static void iniciar_placa() {
     if (indev && lv_indev_get_read_timer(indev)) lv_timer_set_period(lv_indev_get_read_timer(indev), 10);
     lvgl_port_unlock();
 
-    luz_de_fundo(80);
+    luz_de_fundo(ler_brilho());
 }
 
 // ---------------------------------------------------------------- desenho
@@ -243,7 +259,8 @@ static lv_obj_t* s_quadro;
 static lv_obj_t* s_palpite[2];
 static lv_obj_t* s_info[2];
 static lv_obj_t* s_previa;
-static lv_obj_t* s_status;
+static lv_obj_t* s_wifi;
+static lv_obj_t* s_brilho;
 static lv_timer_t* s_timer;
 
 constexpr int PREVIA = 56;           // 28x28 ampliado 2x
@@ -395,6 +412,16 @@ static void tarefa_palpite(void*) {
     }
 }
 
+// arrastando muda a luz na hora; ao soltar, salva (evita gravar a flash a cada passo)
+static void ao_mudar_brilho(lv_event_t* e) {
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_VALUE_CHANGED) {
+        ajustar_brilho(lv_slider_get_value(s_brilho));
+    } else if (code == LV_EVENT_RELEASED) {
+        salvar_pref("brilho", (uint8_t)lv_slider_get_value(s_brilho));
+    }
+}
+
 // ---------------------------------------------------------------- interface
 static lv_obj_t* rotulo(lv_obj_t* pai, int x, int y, int w, const lv_font_t* fonte, uint32_t cor, const char* texto) {
     lv_obj_t* l = lv_label_create(pai);
@@ -442,9 +469,26 @@ static void montar_interface() {
     lv_obj_set_style_outline_color(s_previa, lv_color_hex(0x444444), 0);
     mostrar_previa(nullptr);
 
-    // última linha: status (IP) | girar | Limpar
+    // última linha: [Wi-Fi] brilho | girar | Limpar
     const int yb = TELA_H - 26;
-    s_status = rotulo(scr, 6, yb + 5, 104, &lv_font_montserrat_12, 0x999999, "Desenhe!");
+    s_wifi = lv_label_create(scr);
+    lv_obj_set_pos(s_wifi, 6, yb + 4);
+    lv_label_set_text(s_wifi, LV_SYMBOL_WIFI);
+    lv_obj_set_style_text_color(s_wifi, lv_color_hex(0x4cc38a), 0);
+    lv_obj_add_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);  // aparece quando conecta
+
+    // barra de brilho: trilho fino, bolinha grande o bastante para o dedo
+    s_brilho = lv_slider_create(scr);
+    lv_obj_set_pos(s_brilho, 32, yb + 9);
+    lv_obj_set_size(s_brilho, 70, 6);
+    lv_slider_set_range(s_brilho, BRILHO_MIN, 100);
+    lv_slider_set_value(s_brilho, ler_brilho(), LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(s_brilho, lv_color_hex(0x333333), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_brilho, lv_color_hex(0xf5a524), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_brilho, lv_color_hex(0xeeeeee), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(s_brilho, 4, LV_PART_KNOB);
+    lv_obj_set_ext_click_area(s_brilho, 10);
+    lv_obj_add_event_cb(s_brilho, ao_mudar_brilho, LV_EVENT_ALL, nullptr);
 
     lv_obj_t* girar = lv_button_create(scr);
     lv_obj_set_pos(girar, 114, yb);
@@ -482,9 +526,10 @@ void tela_iniciar(TelaPrever prever) {
     ESP_LOGI(TAG, "tela e toque prontos");
 }
 
-void tela_status(const char* texto) {
-    if (!s_status) return;
+void tela_wifi(bool conectado) {
+    if (!s_wifi) return;
     lvgl_port_lock(0);
-    lv_label_set_text(s_status, texto);
+    if (conectado) lv_obj_remove_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);
     lvgl_port_unlock();
 }

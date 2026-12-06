@@ -13,4 +13,4 @@ struct TelaPalpite {
 typedef void (*TelaPrever)(const uint8_t* pixels, TelaPalpite res[2]);
 
 void tela_iniciar(TelaPrever prever);
-void tela_status(const char* texto);  // linha de status (ex.: o IP); pode ser chamada de qualquer task
+void tela_wifi(bool conectado);  // mostra/esconde o ícone de Wi-Fi; pode ser chamada de qualquer task
